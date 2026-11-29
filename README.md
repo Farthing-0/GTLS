@@ -3,83 +3,39 @@
 [![PyPI](https://img.shields.io/pypi/v/gputls.svg)](https://pypi.org/project/gputls/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/Farthing-0/GTLS/blob/main/LICENSE)
 
-GTLS is a CUDA implementation of the [Transit Least Squares (TLS)](https://github.com/hippke/tls)
-algorithm for detecting periodic exoplanet transits in light curves. It keeps the TLS
-interface and transit model, and evaluates all trial periods, durations and epochs
-in parallel on an NVIDIA GPU, which makes it several times faster than CPU TLS.
+**GTLS** (`gputls` on PyPI) is a CUDA-accelerated implementation of the [Transit Least Squares (TLS)](https://github.com/hippke/tls) algorithm for detecting periodic exoplanet transits in photometric light curves.
+
+It preserves the TLS transit-shape templates and search grids while parallelising phase folding, depth estimation, and weighted residual evaluation on NVIDIA GPUs—achieving **27.9× median paired speedup** over 28-worker CPU TLS 2.0.4 (`fused-pl`) on a 1470-day *Kepler*-like light curve on an RTX 5090, while reproducing the CPU search's best period, epoch, and S/N.
 
 ![GTLS periodogram and phase-folded transit](https://raw.githubusercontent.com/Farthing-0/GTLS/main/docs/images/example.png)
 
-## Features
+## Why GTLS?
 
-Version 2.2.7 adds TLS2-style phase coarsening with local refinement and
-duration scouting to `fused-pl`. GTLS now computes the periodogram in one pass
-over the period grid.
-
-Version 2.2.6 defaults to TLS2-style piecewise-linear template scoring on CUDA
-(`backend="fused-pl"`). Use `backend="fused"` for full-template scoring. The
-final epoch fit uses the full template at the selected width and depth.
-
-Version 2.2.5 adds online selection of screening cascade lengths with
-`screening_policy="auto"`, and fuses four-level screening on larger workloads
-with early termination of fully pruned candidate blocks. Conservative bounds,
-exact candidate evaluation, and tie ordering are preserved. Sliding-window
-noise statistics use the GPU on supported inputs. The TLS-compatible `snr` and
-`snrPink` fields remain; `snrFit` and `snrFitPink` have been removed.
-
-Version 2.2.4 aligns the final candidate's epoch fit and duration conversion
-with TLS2 2.0.4. The reported transit times and noise statistics now use those
-windows. This adds one CPU epoch fit after the GPU search; periodograms and
-the default 0.01 epoch-search margins are unchanged. Native template/depth
-selection remains on the GPU, so this does not promise bitwise equality of
-every output with TLS2.
-
-Version 2.2.3 corrects the out-of-transit noise masks used by `snr` and
-`snrPink`: their duration is now expressed in days, matching the time array.
-Earlier versions passed a fractional duration, which could bias the reported
-signal-to-noise ratios. Period searches, periodograms, and the default 0.01
-epoch-search margins are unchanged by this correction.
-
-- Drop-in replacement for the `transitleastsquares` search API
-- Limb-darkened transit templates (default, grazing and box-shaped)
-- Batches trial periods automatically to fit the free GPU memory
-- Supports multi-GPU machines: pick a device with `GPUDeviceID` or split one search across several with `GPUDeviceIDs`
-
-## Requirements
-
-- An NVIDIA GPU with CUDA
-- Python >= 3.8
-- [CuPy](https://cupy.dev/) matching your CUDA version
+- **Familiar API**: Near drop-in replacement for `transitleastsquares` (`from gputls import gtls`), supporting default limb-darkened, grazing, and box templates.
+- **Substantial GPU speedup**: Evaluates trial periods in batches via CuPy and custom CUDA kernels, with both TLS2 backends (`fused-pl` and `fused`).
+- **Automatic memory management**: Adapts period batch sizes to free GPU VRAM, enabling multi-year, high-cadence searches on a single GPU.
+- **Multi-GPU scaling**: Run on a specific card (`GPUDeviceID=0`) or split one search across multiple GPUs (`GPUDeviceIDs=[0, 1]`) with identical results.
 
 ## Installation
 
-CuPy wheels depend on the local CUDA version, so CuPy is not a hard dependency.
-Install CuPy following the [official guide](https://docs.cupy.dev/en/stable/install.html),
-then install GTLS:
+### Prerequisites
 
-```bash
-pip install gputls
-```
+- An NVIDIA GPU with CUDA support (`nvidia-smi` should list your GPU)
+- Python ≥ 3.8
+- [CuPy](https://cupy.dev/) matching your CUDA version
 
-Or let pip pick a CuPy build for you:
+### Install with `pip`
 
-```bash
-pip install "gputls[cuda13]"   # CUDA 13.x, installs cupy-cuda13x[ctk]
-pip install "gputls[cuda12]"   # CUDA 12.x, installs cupy-cuda12x[ctk]
-pip install "gputls[cuda11]"   # CUDA 11.x, installs cupy-cuda11x (needs a local CUDA Toolkit)
-```
+Note that the PyPI package name is **`gputls`** (imported in Python as `gputls`).
 
-GTLS compiles its CUDA kernels at runtime, so CuPy must be able to find the CUDA
-headers, otherwise the search fails with `Failed to find CUDA headers`:
+| Environment | Install command | Notes |
+| --- | --- | --- |
+| **CUDA 12.x** (recommended) | `pip install "gputls[cuda12]"` | Installs `cupy-cuda12x[ctk]` with CUDA headers |
+| **CUDA 13.x** | `pip install "gputls[cuda13]"` | Installs `cupy-cuda13x[ctk]` with CUDA headers |
+| **CUDA 11.x** | `pip install "gputls[cuda11]"` | Requires a local [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit-archive) (`CUDA_PATH`) |
+| **CuPy already installed** | `pip install gputls` | Uses your existing CuPy installation |
 
-- CUDA 12 / 13: the `cuda12` / `cuda13` extras install the headers from pip through
-  CuPy's `[ctk]` extra. If you install CuPy yourself, use `pip install "cupy-cuda12x[ctk]"`
-  (or `cupy-cuda13x[ctk]`), or point `CUDA_PATH` to a local CUDA Toolkit.
-- CUDA 11: `cupy-cuda11x` has no `[ctk]` extra (and stops at CuPy 13), so install the
-  [CUDA Toolkit](https://developer.nvidia.com/cuda-toolkit-archive) and set `CUDA_PATH`
-  if it is not in the default location (e.g. `export CUDA_PATH=/usr/local/cuda-11.8`).
-
-To install from source:
+Or install from source:
 
 ```bash
 git clone https://github.com/Farthing-0/GTLS.git
@@ -87,174 +43,219 @@ cd GTLS
 pip install .
 ```
 
-## Quick start
+### Verify your installation
 
-```python
-from gputls import gtls
-
-# time in days, flux normalized to 1, optional flux uncertainties dy
-model = gtls(time, flux, dy)
-result = model.power()
-
-print(result.period, result.T0, result.duration, result.depth, result.SDE)
+```bash
+python -c "import cupy, gputls; print('gputls:', gputls.__version__, '| GPUs:', cupy.cuda.runtime.getDeviceCount())"
 ```
 
-`power()` accepts the same keyword arguments as TLS. Commonly used ones:
+> **Troubleshooting (`Failed to find CUDA headers`):** GTLS compiles its CUDA kernels at runtime via CuPy. If you installed CuPy manually without CUDA headers, reinstall with `pip install "cupy-cuda12x[ctk]"` (or `cupy-cuda13x[ctk]`), or point `CUDA_PATH` to your local CUDA Toolkit (e.g., `export CUDA_PATH=/usr/local/cuda-11.8`).
+
+## Quick start
+
+### Self-contained example
+
+Copy and run this minimal script—no external light-curve files required:
+
+```python
+import numpy as np
+from gputls import gtls
+
+# 1. Create a 60-day synthetic light curve with a 5.0-day transit
+rng = np.random.default_rng(42)
+time = np.linspace(0, 60, 60 * 48)  # 30-min cadence, in days
+flux = np.ones_like(time) + rng.normal(0, 3e-4, time.size)
+in_transit = np.abs((time - 1.2 + 2.5) % 5.0 - 2.5) < 0.06
+flux[in_transit] -= 0.002  # 2000 ppm transit depth
+
+# 2. Run the GPU transit search
+model = gtls(time, flux)
+result = model.power()
+
+print(
+    f"Period = {result.period:.4f} d, T0 = {result.T0:.4f} d, "
+    f"Depth = {result.depth:.5f}, SDE = {result.SDE:.1f}"
+)
+```
+
+Expected output (numbers vary slightly with GPU precision):
+
+```text
+Period = 5.0003 d, T0 = 1.1988 d, Depth = 0.00226, SDE = 31.7
+```
+
+### Input data requirements
+
+Before passing a real light curve (e.g., from *Kepler* or TESS) to `gtls(time, flux, dy=None)`:
+
+1. **`time`** *(1D array, days)*: Time stamps must be finite and span $> 0$ days (at least 3 valid points). `NaN`/`inf` entries are filtered out automatically.
+2. **`flux`** *(1D array, normalised)*: Flux must be positive, finite, and detrended around **`1.0`** (GTLS warns if the mean flux falls outside `0.99–1.01`). For real stellar light curves, detrend first with a filter such as [`wotan`](https://github.com/hippke/wotan).
+3. **`dy`** *(1D array, optional)*: Per-point flux uncertainties. If omitted, GTLS assigns a uniform uncertainty equal to `np.std(flux)`.
+
+### Migrating from CPU `TLS`
+
+Switching from `transitleastsquares` usually requires changing only the import and constructor:
+
+```python
+# Before (CPU TLS)
+# from transitleastsquares import transitleastsquares
+# result = transitleastsquares(time, flux, dy).power()
+
+# After (GTLS)
+from gputls import gtls
+result = gtls(time, flux, dy).power()
+```
+
+> **Important differences from CPU `TLS`:**
+> - **`result.depth` convention**: GTLS reports the **fractional transit depth** (`1 - flux_in_transit`, e.g. `0.002` for a 0.2% transit), whereas upstream TLS reports the **in-transit flux level** (`1 - depth = 0.998`).
+> - **Legacy/CPU-only arguments**: `use_threads`, `show_progress_bar`, and `verbose` are accepted in `power()` for compatibility and ignored.
+> - **Removed/empty fields**: `snrFit` and `snrFitPink` have been removed; `possiblePeriods` and `possiblePeriodsIndices` are returned as empty lists.
+
+## Common options and choosing a backend
+
+`power()` accepts standard TLS keyword arguments alongside GPU controls. Most users only need the options below:
 
 | Argument | Default | Description |
 | --- | --- | --- |
-| `backend` | `"fused-pl"` | TLS2 piecewise-linear template scoring on CUDA. Set `"fused"` for full-template scoring. The `TLS_BACKEND` environment variable supplies a default when `backend` is omitted |
-| `period_min`, `period_max` | `0`, `inf` | Limits of the automatic period grid (days) |
-| `periods` | `[]` | Custom array of trial periods; overrides the automatic grid |
-| `R_star`, `M_star` | `1.0`, `1.0` | Stellar radius and mass (solar units) used for the period grid |
-| `R_star_min`, `R_star_max` | `0.13`, `3.5` | Stellar radius limits (solar units) of the plausible transit durations |
-| `M_star_min`, `M_star_max` | `0.1`, `1.0` | Stellar mass limits (solar units) of the plausible transit durations. Paired with the radius limits as in TLS 2: (R_star_min, high mass) for the shortest and (R_star_max, low mass) for the longest duration |
-| `oversampling_factor` | `3` | Period grid oversampling |
-| `duration_grid_step` | `1.1` | Multiplicative step of the duration grid |
-| `transit_depth_min` | `1e-5` | Minimum depth of a trial transit |
-| `transit_template` | `"default"` | `"default"`, `"grazing"` or `"box"` |
-| `T0_fit_margin` | `0.01` | Normal phase step as a fraction of the duration (0 to 0.125). A value of 0 tests each folded sample |
-| `T0_coarsen` | `3` for `"fused-pl"`, `1` for `"fused"` | Use a threefold phase step followed by local refinement, or set `1` to scan the normal phase grid. `TLS_T0_COARSEN` supplies an environment default |
-| `scout_every` | `4` for `"fused-pl"`, `0` for `"fused"` | Spacing between transit durations selected to scan all phases. Set `0` or `1` to disable, or use `TLS_SCOUT_EVERY` to set the environment default |
-| `screening_tolerances` | `None` | Optional strictly decreasing positive certificate tolerances. `None` uses `(0.05, 0.015, 0.005, 0.00025)`; `(0.05,)` uses one pass; `()` disables screening. Controls pruning cost, not the search grid or final statistic. The best schedule depends on the data and GPU |
-| `screening_policy` | `"fixed"` | `"auto"` measures 1–4 leading levels of the standard cascade per period band and device, then reuses the chosen length. Cannot be combined with explicit `screening_tolerances`. Calibration is included in the search and may outweigh savings on short searches; `"fixed"` retains the behavior above |
-| `GPUDeviceID` | `0` | CUDA device to run on |
-| `GPUDeviceIDs` | `None` | List of CUDA devices to split the search across (e.g. `[0, 1]`); overrides `GPUDeviceID`. Results are identical to a single-GPU run |
-| `bar_location` | `0` | Position of the progress bar, useful when running several searches in parallel |
-| `fast` | `False` | Return only `(periods, power)`, skipping the refinement and transit statistics |
+| `backend` | `"fused-pl"` | Residual scoring kernel: `"fused-pl"` (piecewise-linear template approximation, TLS2 style) or `"fused"` (exact full-template scoring) |
+| `period_min`, `period_max` | `0`, `inf` | Search bounds in days (`0` and `inf` use the automatic physical bounds) |
+| `periods` | `[]` | Explicit array of trial periods (days); overrides the automatic grid |
+| `n_transits_min` | `2` | Minimum number of transits required; sets the default upper period limit (`baseline / n_transits_min`) |
+| `R_star`, `M_star` | `1.0`, `1.0` | Host star radius and mass (solar units) used to construct the frequency grid |
+| `R_star_min`, `R_star_max` | `0.13`, `3.5` | Stellar radius bounds (solar units) for the trial duration grid |
+| `M_star_min`, `M_star_max` | `0.1`, `1.0` | Stellar mass bounds (solar units) for the trial duration grid |
+| `oversampling_factor` | `3` | Frequency-grid oversampling factor |
+| `duration_grid_step` | `1.1` | Multiplicative step between adjacent trial durations |
+| `transit_depth_min` | `1e-5` | Minimum trial transit depth to evaluate |
+| `transit_template` | `"default"` | `"default"` (limb-darkened), `"grazing"`, or `"box"` |
+| `GPUDeviceID` | `0` | CUDA device index for single-GPU runs |
+| `GPUDeviceIDs` | `None` | List of CUDA device indices to split one search across multiple GPUs (e.g., `[0, 1]`); overrides `GPUDeviceID` |
+| `fast` | `False` | If `True`, returns only `(periods, power)` and skips final epoch refinement and transit statistics |
 
-`fused-pl` uses the TLS2 2.0.4 template fit and its default length cutoff of
-64 samples and relative tolerance of 0.02. With `T0_coarsen=3`, widths with
-`3 * T0_fit_margin * width >= 2` first scan every third normal-grid start.
-Each width then tests up to two normal-grid starts on each side of its coarse
-winner. The periodogram is computed in one pass over the period grid. The
-highest peak supplies the selected width and depth for the final epoch fit
-with the full template. The legacy `T0_refine_margin` keyword is deprecated.
-`TLS_PL_EPS` and
-`TLS_PL_A2_SPREAD_MAX` adjust the template tolerance and the weight-spread limit
-for the window-mean weighted square term.
+### Which `backend` should I use?
 
-Duration scouting follows TLS2 for light curves with at least 2,000 samples.
-When a trial period has more than `scout_every` allowed widths, the first,
-every `scout_every`-th thereafter, and the longest scan the full phase grid.
-The remaining widths search windows around the best phases from those scans.
-The certificate screening options apply to the search path without scouting.
+- **`backend="fused-pl"` (default)**: Fastest for almost all standard searches—including *Kepler* long cadence, 2-minute TESS sectors, and multi-year light curves down to ~100 s cadence. Uses TLS 2.0.4's piecewise-linear template approximation, coarse initial phase scan (`T0_coarsen=3`), and duration scouting (`scout_every=4`), followed by a full-template final epoch fit.
+- **`backend="fused"`**: Evaluates the exact sampled template without piecewise-linear approximation or duration scouting. Recommended if you want zero template approximation, or on **very densely sampled, multi-year light curves** (e.g., 25–50 s cadence over 1–4 years), where preparing cumulative sums in `fused-pl` outweighs its scoring savings.
 
-With `screening_policy="auto"`, `model.screening_diagnostics` records the choices
-and calibration batches for that call. Each calibration batch is split into four
-interleaved subsets covering a similar period range; every period is evaluated
-once. The policy compares wall time per period and prefers fewer levels within
-5% of the fastest measurement. Period bands span factors of 32 for fewer than
-32,768 samples and factors of 8 for larger curves. Small batches (fewer than 16
-periods) use one level without calibration; candidate refinement reuses a known
-band or uses one level. Existing screening eligibility checks still apply.
-`calibration_seconds` measures the entire calibration batches, including useful
-search work, not just incremental overhead. It is already included in total
-search time. Decisions are local to each search and device; no offline timing
-table or previous curve's decisions are reused. Auto selects cascade prefixes,
-not arbitrary new tolerance values, and does not guarantee the fastest policy.
+<details>
+<summary><strong>Advanced tuning parameters &amp; environment variables</strong></summary>
 
-For four-level screening, curves with at least 32,768 samples and batches with
-at least 128 periods use one fused GPU cascade. Candidate blocks stop refining
-once every candidate is strictly worse than a certified upper bound. The bounds,
-final exact evaluation, and tie ordering are unchanged. Smaller workloads retain
-separate kernels to avoid the extra register cost of fusion. These thresholds
-control execution cost, not the candidate acceptance criteria.
+| Argument / Env Var | Default | Description |
+| --- | --- | --- |
+| `T0_fit_margin` | `0.01` | Base phase step as a fraction of trial duration (`0` to `0.125`; `0` tests every folded sample). Legacy `T0_refine_margin` is deprecated |
+| `T0_coarsen` / `TLS_T0_COARSEN` | `3` (`fused-pl`), `1` (`fused`) | Set `3` to scan every third base-grid start (when `3 * T0_fit_margin * width >= 2`) and refine locally (`±2` steps); set `1` to scan every base-grid start |
+| `scout_every` / `TLS_SCOUT_EVERY` | `4` (`fused-pl`), `0` (`fused`) | For curves with `>= 2000` points, scans all phases at every `scout_every`-th duration (plus shortest and longest) and searches remaining durations near those peaks. Set `0` or `1` to disable |
+| `screening_tolerances` | `None` | Strictly decreasing positive certificate tolerances for `fused` pruning. `None` uses `(0.05, 0.015, 0.005, 0.00025)`; `()` disables pruning. Affects runtime only, not the final periodogram |
+| `screening_policy` | `"fixed"` | `"auto"` benchmarks 1–4 leading cascade levels per period band on the fly (`model.screening_diagnostics` records timing). Cannot be combined with explicit `screening_tolerances` |
+| `bar_location` | `0` | `tqdm` progress bar vertical offset when running multiple searches concurrently |
+| `TLS_BACKEND` | `"fused-pl"` | Default backend when `backend` is not passed to `power()` |
+| `TLS_PL_EPS`, `TLS_PL_A2_SPREAD_MAX` | `0.02`, `0.1` | Piecewise-linear fit relative tolerance and weight-spread limit for `fused-pl` |
 
-### Results
+**Implementation notes:**
+- **Four-level fused screening**: Curves with `>= 32,768` samples and batches with `>= 128` periods run a single fused screening cascade with early block termination; smaller workloads keep separate kernels to avoid extra register pressure.
+- **Auto screening (`screening_policy="auto"`)**: Measures disjoint interleaved subsets per period band (factors of 32 for `< 32,768` samples, factors of 8 for larger curves) and prefers fewer levels within 5% of the fastest measurement. Calibration work contributes to the search itself and is included in total runtime.
+- **Pink-noise S/N (`snrPink`)**: Uses GPU window standard deviations for finite `float64` inputs with `>= 4096` windows and widths `<= 1024` points, preserving NumPy summation order; other inputs use the CPU path.
 
-`power()` returns a `gtlsResult` object with the following attributes:
+</details>
+
+## Search outputs (`gtlsResult`)
+
+`power()` returns a `gtlsResult` object (unless `fast=True`):
 
 | Attribute | Description |
 | --- | --- |
-| `period` | Best period (days) |
-| `T0` | Mid-transit time of the first transit (days) |
-| `duration` | Transit duration (days) |
-| `depth` | Fractional transit depth (`1 - in-transit flux`). Note: TLS reports the in-transit flux level instead |
-| `SDE` | Signal Detection Efficiency of the best period |
-| `snr`, `snrPink` | Signal-to-noise ratio with white and pink (correlated) noise |
-| `transitTimes` | Mid-transit times within the light curve |
-| `periods`, `power` | Periodogram: trial periods and SDE power |
-| `chi2` | Minimum chi² of each period after refinement |
-| `raw_chi2`, `raw_power` | Unmasked residuals and periodogram power from the single period-grid scan |
-| `possiblePeriods`, `possiblePeriodsIndices` | Legacy fields, returned as empty lists |
-| `rawDuration`, `rawDurations`, `durationPoints` | Best duration as a fraction of the period, the duration grid, and the best duration in data points |
+| `period` | Best orbital period (days) |
+| `T0` | Mid-transit epoch of the first transit (days) |
+| `duration` | Fitted transit duration (days) |
+| `depth` | Fractional transit depth (`1 - flux_in_transit`) |
+| `SDE` | Peak Signal Detection Efficiency |
+| `snr`, `snrPink` | White-noise and pink-noise (correlated) signal-to-noise ratios |
+| `transitTimes` | Mid-transit times falling within the light curve (days) |
+| `periods`, `power` | Trial period grid and corresponding SDE periodogram |
 
-`snrPink` uses GPU window standard deviations for finite `float64` inputs with
-at least 4096 windows and window widths up to 1024 points. Wider windows and
-other unsupported inputs retain the CPU path. The GPU reduction preserves
-NumPy's summation order, including the final CPU chunk reductions.
+<details>
+<summary><strong>Additional &amp; legacy attributes on <code>gtlsResult</code></strong></summary>
 
-## Examples
+| Attribute | Description |
+| --- | --- |
+| `chi2` | Minimum weighted $\chi^2$ per trial period after refinement |
+| `raw_power`, `raw_chi2` | Unmasked SDE power and $\chi^2$ from the single period-grid scan |
+| `rawDuration`, `rawDurations` | Best fractional duration (`duration / period`) and master fractional-duration grid |
+| `durationPoints` | Best template width in phase-folded data points |
+| `possiblePeriods`, `possiblePeriodsIndices` | Legacy TLS fields, returned as empty lists |
 
-The [`examples/`](https://github.com/Farthing-0/GTLS/tree/main/examples) folder contains Jupyter notebooks comparing GTLS with TLS:
+</details>
 
-- [`tess_tutorial.ipynb`](https://github.com/Farthing-0/GTLS/blob/main/examples/tess_tutorial.ipynb): a TESS target
-- [`kepler_tutorial.ipynb`](https://github.com/Farthing-0/GTLS/blob/main/examples/kepler_tutorial.ipynb): a Kepler target downloaded with `lightkurve`
+## Examples & tutorials
 
-The notebooks also need `matplotlib`, `astropy`, `transitleastsquares`, `lightkurve` and `wotan`.
+The [`examples/`](https://github.com/Farthing-0/GTLS/tree/main/examples) directory contains side-by-side Jupyter notebooks comparing GTLS and TLS on real space-telescope light curves:
 
-## Testing
+- [`kepler_tutorial.ipynb`](https://github.com/Farthing-0/GTLS/blob/main/examples/kepler_tutorial.ipynb): Searching a *Kepler* target downloaded with `lightkurve`
+- [`tess_tutorial.ipynb`](https://github.com/Farthing-0/GTLS/blob/main/examples/tess_tutorial.ipynb): Searching a TESS target
 
-The test suite runs end-to-end searches on the GPU: injection-recovery on a synthetic
-light curve, the `fast` mode, a real Kepler light curve stored in
-[`tests/data/`](https://github.com/Farthing-0/GTLS/tree/main/tests/data), release of GPU memory after a search, and (on machines with
-at least two GPUs) bitwise agreement between single- and multi-GPU searches. It needs `astropy` in addition to the runtime dependencies.
+Notebook extras: `pip install matplotlib astropy transitleastsquares lightkurve wotan`.
 
-One-click build, install and test (inside an environment where CuPy is installed):
+## Testing & benchmarks
+
+Install test dependencies (`pytest`, `astropy`, `lightkurve`) with:
 
 ```bash
-./run_tests.sh            # GPU 0
-./run_tests.sh 1          # GPU 1
+pip install "gputls[test]"
+```
+
+Run the GPU test suite (end-to-end synthetic injection-recovery, `fast` mode, real *Kepler* data in [`tests/data/`](https://github.com/Farthing-0/GTLS/tree/main/tests/data), VRAM cleanup, and single- vs. multi-GPU parity):
+
+```bash
+./run_tests.sh            # build + test on GPU 0
+./run_tests.sh 1          # build + test on GPU 1
 PYTHON=/path/to/python ./run_tests.sh
 ```
 
-The script reinstalls only `gputls` itself (`--no-deps`) and then runs
-`tests/test_gtls.py`. The tests can also be run with `pytest tests`; select the GPU with
-the `GTLS_GPU_DEVICE` environment variable.
+Or run `pytest tests` directly (select the GPU via `GTLS_GPU_DEVICE`).
 
-### Comparison with TLS 1.x and TLS 2.x
-
-[`tests/tls_compare/`](https://github.com/Farthing-0/GTLS/tree/main/tests/tls_compare) benchmarks GTLS against the last TLS 1.x
-release (1.32) and TLS 2.x (2.0.4). All engines search the same mock Kepler and
-TESS-SPOC pipeline products, which are read and detrended with `lightkurve`. The
-benchmark reports runtimes, recovery of the injected transits and cross-engine agreement.
-Both TLS versions are installed automatically into isolated directories. The benchmark
-needs `lightkurve` (`pip install "gputls[test]"`):
+To benchmark against CPU `TLS 1.32` and `TLS 2.0.4` (see [`tests/tls_compare/`](https://github.com/Farthing-0/GTLS/tree/main/tests/tls_compare)):
 
 ```bash
-python tests/compare_tls.py                  # standard suite: report.md + report.json
+python tests/compare_tls.py                  # standard suite -> report.md + report.json
 python tests/compare_tls.py --suite full --plot
-python tests/compare_tls.py --suite long --timeout 3600 --repeat-limit 60   # whole Kepler mission, short cadence
 pytest tests/test_tls_compare.py             # injection recovery and agreement checks
 ```
 
 ## Project structure
 
-```
+```text
 GTLS/
-├── src/gputls/          # Python package
+├── src/gputls/          # Core Python + CUDA package
 │   ├── main.py          # gtls class (public API)
-│   ├── core.py          # GPU search driver
-│   ├── kernels.cu       # CUDA kernels, compiled at runtime by CuPy
-│   ├── grid.py          # period and duration grids
-│   ├── transit.py       # transit templates (batman)
-│   ├── stats.py         # periodogram and SNR statistics
-│   ├── validate.py      # input and argument validation
-│   ├── constants.py     # default parameters
-│   └── ...
-├── tests/               # GPU test suite, TLS comparison framework (tls_compare/) and test data
-├── examples/            # Jupyter notebooks
-├── docs/images/         # Figures used in the documentation
-├── run_tests.sh         # One-click build and test
+│   ├── core.py          # GPU search driver and multi-GPU coordination
+│   ├── kernels.cu       # CUDA kernels compiled at runtime by CuPy
+│   ├── grid.py          # Ofir (2014) period grid and duration grid
+│   ├── transit.py       # Limb-darkened transit templates (batman)
+│   ├── stats.py         # Periodogram, SDE, and S/N calculations
+│   ├── validate.py      # Input and argument validation
+│   └── constants.py     # Default parameters and physical constants
+├── examples/            # Kepler and TESS tutorial notebooks
+├── tests/               # GPU test suite, TLS comparison tools, sample data
+├── docs/images/         # Documentation figures
+├── run_tests.sh         # Local build and GPU test script
 └── pyproject.toml
 ```
 
-## Acknowledgements and license
+<details>
+<summary><strong>Release notes (v2.2.3 – v2.2.7)</strong></summary>
 
-GTLS is adapted from [TLS](https://github.com/hippke/tls) by Michael Hippke and René Heller.
-If you use GTLS, please also cite the TLS paper:
-Hippke, M. & Heller, R. (2019), *Optimized transit detection algorithm to search for periodic transits of small planets*,
-[A&A 623, A39](https://doi.org/10.1051/0004-6361/201834672).
+- **v2.2.7**: Added TLS2-style phase coarsening (`T0_coarsen`) with local refinement and duration scouting (`scout_every`) to `fused-pl`; computes the periodogram in a single pass over the period grid; fixed duration-grid mass/radius corner pairing and empty-window baseline fallback.
+- **v2.2.6**: Switched default backend to TLS2-style piecewise-linear scoring (`backend="fused-pl"`), with `backend="fused"` for full-template scoring and full-template final epoch fitting.
+- **v2.2.5**: Added `screening_policy="auto"`, fused four-level screening with early block termination on large workloads, and GPU sliding-window `snrPink`; removed `snrFit` and `snrFitPink`.
+- **v2.2.4**: Aligned final candidate epoch fitting and duration conversion with TLS 2.0.4.
+- **v2.2.3**: Fixed out-of-transit noise-mask duration units (days instead of fractional phase) in `snr` and `snrPink`.
+
+</details>
+
+## Citation, acknowledgements, and license
+
+GTLS is adapted from [TLS](https://github.com/hippke/tls) by Michael Hippke and René Heller. If you use GTLS in published work, please cite both the GTLS paper (Hu et al., submitted to *A&A*) and the original TLS paper:
+
+- Hippke, M. & Heller, R. (2019), *Optimized transit detection algorithm to search for periodic transits of small planets*, [A&A 623, A39](https://doi.org/10.1051/0004-6361/201834672).
 
 Both TLS and GTLS are released under the [MIT License](https://github.com/Farthing-0/GTLS/blob/main/LICENSE).
